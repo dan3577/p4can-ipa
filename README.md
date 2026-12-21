@@ -26,6 +26,9 @@ Swift 原生壳（WKWebView + CoreBluetooth）+ 固件完整 dashboard 网页 UI
 
 ## App 内降级项（蓝牙桥承载不了的）
 
+- **App 内不设置车型**：无 Change/选车型入口，默认老款 Model Y
+  （Model Y Legacy）；改车型连板子热点用网页设置。
+
 - **OTA 上传不支持**：选固件点上传会明确报错「App 蓝牙通道不支持 OTA 上传
   （OTA 未开始），请连板子热点用网页刷机」，不会假装上传。
 - **CSV/文件下载不支持落盘**：点下载会被拦下并在状态条提示改用热点网页下载

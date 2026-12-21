@@ -13,6 +13,9 @@
  *   - 响应 headers 由垫片合成 content-length/content-type，其余 get() 返回 null
  *   - CSV 等 blob 下载点击被拦下并在状态条提示（WKWebView 无下载落盘通道）
  *   - 外部 http(s) 链接点击被拦下，避免 WebView 跳走后无返回键被困
+ *   - App 内不设置车型：隐藏 Change 入口，/api/profile/select 拦截，
+ *     未设置车型时按默认老款 Model Y（profile=3）呈现，不进选车型流程
+ *     （改车型连板子热点用网页；固件 fix14 起本身也默认老款 Model Y）
  * 已知未连接时 fetch 快速失败（不进原生队列，避免重连后排队执行一堆过期轮询）；
  * 相同路径的并发 GET 合并为一次桥请求。AbortSignal 只取消 JS 侧等待，
  * 原生/BLE 侧请求仍会跑完（回调到达时被忽略），原生 15 秒超时兜底。
@@ -66,7 +69,8 @@
       'border-radius:999px;background:rgba(20,20,20,.72);color:#fff;' +
       'font:11px/1.5 -apple-system,sans-serif;white-space:nowrap;overflow:hidden;' +
       'text-overflow:ellipsis;pointer-events:none;opacity:.94;transition:opacity .4s}' +
-      '#p4blebar.p4ble-ok{opacity:.45}';
+      '#p4blebar.p4ble-ok{opacity:.45}' +
+      '#changeProfileBtn{display:none!important}';
     (document.head || document.documentElement).appendChild(style);
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', showState);
@@ -194,7 +198,38 @@
     if (typeof DOMException === 'function') return new DOMException('The operation was aborted', 'AbortError');
     var e = new Error('The operation was aborted'); e.name = 'AbortError'; return e;
   }
+  /* App 内不设置车型：固件未设置（setupMode/profile 无效）时按默认老款
+   * Model Y Legacy（profile=3、topology=2、拨杆）呈现，dashboard 直接进
+   * 首页不走选车型流程。nvsError（存储故障）不掩盖，保留恢复入口。 */
+  function normalizeProfileStatus(path, status, body) {
+    if (status !== 200 || path.indexOf('/api/profile/status') !== 0) return body;
+    try {
+      var j = JSON.parse(body);
+      var profile = Number(j.profile);
+      if (j.nvsError) return body;
+      if (j.setupMode !== true && profile >= 1 && profile <= 5) return body;
+      j.setupMode = false;
+      j.profile = 3;
+      j.profileName = 'Model Y Legacy';
+      j.topology = 2;
+      j.topologyName = 'Body + Chassis + Party';
+      j.canA = 'CAN A \u00b7 BODY';
+      j.canB = 'CAN B \u00b7 CHASSIS';
+      j.turn = 1;
+      j.turnName = 'STALK';
+      j.nagSupported = true;
+      j.nagTorqueSupported = true;
+      j.nagTsl9Supported = true;
+      j.advancedEapSupported = true;
+      j.bodyControlsSupported = true;
+      j.euUnlockSupported = true;
+      j.tlsscRestoreSupported = true;
+      j.bannedSupported = true;
+      return JSON.stringify(j);
+    } catch (e) { return body; }
+  }
   function settle(entry, status, body) {
+    body = normalizeProfileStatus(entry.path, status, body);
     if (!pendingById.has(entry.id)) return;
     pendingById.delete(entry.id);
     if (inflightGet.get(entry.path) === entry) inflightGet.delete(entry.path);
@@ -296,6 +331,10 @@
     var signal = opts.signal || (input && input.signal) || null;
     var body = opts.body;
     function dispatch(bodyText) {
+      if (path.indexOf('/api/profile/select') === 0) {
+        return Promise.resolve(errorResponse(501,
+          'App 内不设置车型（默认老款 Model Y），改车型请连板子热点用网页', path));
+      }
       if (method === 'GET' || method === 'HEAD') bodyText = '';
       return bridgeFetch(path, method, bodyText, signal);
     }
@@ -378,6 +417,13 @@
       if (typeof self.onload === 'function') self.onload();
     }
     var path = apiPathOf(this._url);
+    if (path && path.indexOf('/api/profile/select') === 0) {
+      setTimeout(function () {
+        done(501, JSON.stringify({ ok: false,
+          error: 'App 内不设置车型（默认老款 Model Y），改车型请连板子热点用网页' }));
+      }, 0);
+      return;
+    }
     if (this._url === '/update' || isBinaryBody(body)) {
       setTimeout(function () {
         done(501, JSON.stringify({ ok: false,

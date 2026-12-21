@@ -222,4 +222,40 @@ await test('XHR /api/ 字符串 body 走桥', async () => {
   assert.equal(JSON.parse(x.responseText).fwVersion, 'y');
 });
 
+
+await test('App 内无设置车型入口：Change 按钮被隐藏', async () => {
+  assert.ok(html.includes('#changeProfileBtn{display:none!important}'));
+});
+
+await test('未设置车型 -> 默认老款 Model Y，不进选车型流程', async () => {
+  const p = fetch('/api/profile/status');
+  reply(200, JSON.stringify({ ok: true, setupMode: true, nvsError: false,
+    profile: 0, profileName: '', topology: 0, turn: 0, nagSupported: false }));
+  const j = await (await p).json();
+  assert.equal(j.setupMode, false);
+  assert.equal(j.profile, 3);
+  assert.equal(j.profileName, 'Model Y Legacy');
+  assert.equal(j.topology, 2);
+  assert.equal(j.turn, 1);
+  assert.equal(j.nagSupported, true);
+});
+
+await test('已设置车型原样透传，nvsError 不掩盖', async () => {
+  const p = fetch('/api/profile/status');
+  reply(200, JSON.stringify({ ok: true, setupMode: false, profile: 2, topology: 2 }));
+  assert.equal((await (await p).json()).profile, 2);
+  const p2 = fetch('/api/profile/status');
+  reply(200, JSON.stringify({ ok: true, setupMode: true, nvsError: true, profile: 0 }));
+  const j2 = await (await p2).json();
+  assert.equal(j2.setupMode, true);
+  assert.equal(j2.nvsError, true);
+});
+
+await test('App 内改车型被拦截，不发桥请求', async () => {
+  const r = await fetch('/api/profile/select?profile=1&topology=1&turn=1', { method: 'POST' });
+  assert.equal(r.status, 501);
+  assert.match((await r.json()).error, /不设置车型/);
+  assert.equal(sent.length, 0);
+});
+
 console.log(`\n全部 ${passed} 项通过`);
