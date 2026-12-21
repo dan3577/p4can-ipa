@@ -240,15 +240,63 @@ await test('未设置车型 -> 默认老款 Model Y，不进选车型流程', as
   assert.equal(j.nagSupported, true);
 });
 
-await test('已设置车型原样透传，nvsError 不掩盖', async () => {
+await test('已设置车型原样透传（web 改的车型如实呈现）', async () => {
   const p = fetch('/api/profile/status');
+  reply(200, JSON.stringify({ ok: true, setupMode: false, nvsError: false, profile: 2, topology: 2 }));
+  assert.equal((await (await p).json()).profile, 2);
+});
+
+await test('nvsError 也合成老款 Model Y，App 内永不进选车型', async () => {
+  const p = fetch('/api/profile/status');
+  reply(200, JSON.stringify({ ok: true, setupMode: true, nvsError: true, profile: 0 }));
+  const j = await (await p).json();
+  assert.equal(j.setupMode, false);
+  assert.equal(j.nvsError, false);
+  assert.equal(j.profile, 3);
+  assert.equal(j.topology, 2);
+});
+
+await test('蓝牙未连接时打开 App：profile/status 合成老款 Model Y 不进 setup', async () => {
+  globalThis.__p4state('扫描中…');
+  const r = await fetch('/api/profile/status');
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.setupMode, false);
+  assert.equal(j.profile, 3);
+  assert.equal(sent.length, 0);
+  globalThis.__p4state('已连接 P4-CAN');
+});
+
+await test('profile/status 非 200 / 无效响应 -> 合成老款 Model Y', async () => {
+  const p = fetch('/api/profile/status');
+  reply(404, '{"ok":false,"error":"not found"}');
+  const j = await (await p).json();
+  assert.equal(j.setupMode, false);
+  assert.equal(j.profile, 3);
+  const p2 = fetch('/api/profile/status');
+  reply(200, 'not json');
+  assert.equal((await (await p2).json()).profile, 3);
+});
+
+await test('profile/status 请求被 abort（boot 4 秒超时）-> 合成老款 Model Y', async () => {
+  const ctl = new AbortController();
+  const p = fetch('/api/profile/status', { signal: ctl.signal });
+  ctl.abort();
+  const j = await (await p).json();
+  assert.equal(j.setupMode, false);
+  assert.equal(j.profile, 3);
+});
+
+await test('probe 探测走桥如实反映连通性，不合成', async () => {
+  const p = fetch('/api/profile/status?probe=123');
+  assert.equal(sent.length, 1);
   reply(200, JSON.stringify({ ok: true, setupMode: false, profile: 2, topology: 2 }));
   assert.equal((await (await p).json()).profile, 2);
-  const p2 = fetch('/api/profile/status');
-  reply(200, JSON.stringify({ ok: true, setupMode: true, nvsError: true, profile: 0 }));
-  const j2 = await (await p2).json();
-  assert.equal(j2.setupMode, true);
-  assert.equal(j2.nvsError, true);
+});
+
+await test('setup 页硬隐藏 CSS 在垫片里', async () => {
+  assert.ok(html.includes('.setupShell{display:none!important}'));
+  assert.ok(html.includes('body.setup-active>.app'));
 });
 
 await test('App 内改车型被拦截，不发桥请求', async () => {

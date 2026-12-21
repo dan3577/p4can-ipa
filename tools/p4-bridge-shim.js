@@ -9,8 +9,8 @@
  *   - CSV 等 blob 下载点击被拦下并在状态条提示（WKWebView 无下载落盘通道）
  *   - 外部 http(s) 链接点击被拦下，避免 WebView 跳走后无返回键被困
  *   - App 内不设置车型：隐藏 Change 入口，/api/profile/select 拦截，
- *     未设置车型时按默认老款 Model Y（profile=3）呈现，不进选车型流程
- *     （改车型连板子热点用网页；固件 fix14 起本身也默认老款 Model Y）
+ *     setup 页硬隐藏；profile/status 失败/未设置一律合成老款 Model Y
+ *     （profile=3）呈现，打开 App 直接进首页（改车型连板子热点用网页）
  * 已知未连接时 fetch 快速失败（不进原生队列，避免重连后排队执行一堆过期轮询）；
  * 相同路径的并发 GET 合并为一次桥请求。AbortSignal 只取消 JS 侧等待，
  * 原生/BLE 侧请求仍会跑完（回调到达时被忽略），原生 15 秒超时兜底。
@@ -65,12 +65,36 @@
       'font:11px/1.5 -apple-system,sans-serif;white-space:nowrap;overflow:hidden;' +
       'text-overflow:ellipsis;pointer-events:none;opacity:.94;transition:opacity .4s}' +
       '#p4blebar.p4ble-ok{opacity:.45}' +
-      '#changeProfileBtn{display:none!important}';
+      '#changeProfileBtn{display:none!important}' +
+      /* App 内永不显示选车型页：即使 dashboard 因请求失败加了 setup-active，
+       * setup 外壳也硬隐藏、主界面保持可见（车型只在 WiFi 网页设置） */
+      '.setupShell{display:none!important}' +
+      'body.setup-active>.app,body.setup-active>.panel{visibility:visible!important}' +
+      'body.setup-active{overflow:auto!important}';
     (document.head || document.documentElement).appendChild(style);
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', showState);
     } else {
       showState();
+    }
+    /* dashboard boot() 失败/未设置车型时会给 body 加 setup-active 进选车型页；
+     * App 内直接剥掉该类，配合上面的 CSS 硬隐藏，双保险永不进 setup */
+    function stripSetupActive() {
+      if (document.body && document.body.classList.contains('setup-active')) {
+        document.body.classList.remove('setup-active');
+      }
+    }
+    if (typeof MutationObserver === 'function') {
+      var setupObserver = new MutationObserver(stripSetupActive);
+      var observeBody = function () {
+        if (document.body) {
+          setupObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+          stripSetupActive();
+        }
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', observeBody);
+      } else { observeBody(); }
     }
     /* 拦截会把 WebView 带走/落不了盘的链接点击 */
     document.addEventListener('click', function (e) {
@@ -193,35 +217,56 @@
     if (typeof DOMException === 'function') return new DOMException('The operation was aborted', 'AbortError');
     var e = new Error('The operation was aborted'); e.name = 'AbortError'; return e;
   }
-  /* App 内不设置车型：固件未设置（setupMode/profile 无效）时按默认老款
-   * Model Y Legacy（profile=3、topology=2、拨杆）呈现，dashboard 直接进
-   * 首页不走选车型流程。nvsError（存储故障）不掩盖，保留恢复入口。 */
+  /* App 内不设置车型，车型只在 WiFi 网页设置。dashboard boot() 的触发链：
+   * GET /api/profile/status 请求失败（蓝牙未连上时垫片快速失败、4 秒超时
+   * abort、非 200、响应无效）或 setupMode/nvsError 为真，都会进选车型页。
+   * 上一版只改了 200 成功响应，失败路径没拦住（Daniel 实测打开仍跳选车型）。
+   * 现在：非 probe 的 profile/status 任何失败/未设置/NVS 错误，一律回合成
+   * 的已设置老款 Model Y（字段与固件 vehicleProfileStatusJson 对齐）；
+   * 已设置车型且请求成功则原样透传（web 改的车型在 App 内如实呈现）。
+   * ?probe= 是重连探测，必须走桥如实反映连通性，只做响应归一化。 */
+  function syntheticProfileStatusBody() {
+    return JSON.stringify({
+      ok: true, setupMode: false, nvsError: false, migrationNotice: false,
+      profile: 3, profileName: 'Model Y Legacy',
+      topology: 2, topologyName: 'Body + Chassis + Party',
+      canA: 'CAN A \u00b7 BODY', canB: 'CAN B \u00b7 CHASSIS', canExtra: 'PARTY',
+      routeABus: 1, routeBBus: 2, turn: 1, turnName: 'STALK',
+      nagSupported: true, nagTorqueSupported: true, nagTsl9Supported: true,
+      advancedEapSupported: true, pedalMapSupported: true,
+      apDriveProfileSupported: true, apDriveProfile: false,
+      apDriveProfileRegenRaw: 10, apDriveProfileRegenName: '',
+      bodyControlsSupported: true, euUnlockSupported: true,
+      tlsscRestoreSupported: true, bannedSupported: true
+    });
+  }
+  function isProfileStatusPath(path) {
+    return path.indexOf('/api/profile/status') === 0;
+  }
+  function isProfileProbePath(path) {
+    return isProfileStatusPath(path) && /[?&]probe=/.test(path);
+  }
   function normalizeProfileStatus(path, status, body) {
-    if (status !== 200 || path.indexOf('/api/profile/status') !== 0) return body;
+    if (!isProfileStatusPath(path)) return body;
+    if (status !== 200) return body;
     try {
       var j = JSON.parse(body);
       var profile = Number(j.profile);
-      if (j.nvsError) return body;
-      if (j.setupMode !== true && profile >= 1 && profile <= 5) return body;
-      j.setupMode = false;
-      j.profile = 3;
-      j.profileName = 'Model Y Legacy';
-      j.topology = 2;
-      j.topologyName = 'Body + Chassis + Party';
-      j.canA = 'CAN A \u00b7 BODY';
-      j.canB = 'CAN B \u00b7 CHASSIS';
-      j.turn = 1;
-      j.turnName = 'STALK';
-      j.nagSupported = true;
-      j.nagTorqueSupported = true;
-      j.nagTsl9Supported = true;
-      j.advancedEapSupported = true;
-      j.bodyControlsSupported = true;
-      j.euUnlockSupported = true;
-      j.tlsscRestoreSupported = true;
-      j.bannedSupported = true;
-      return JSON.stringify(j);
-    } catch (e) { return body; }
+      if (j.setupMode !== true && !j.nvsError && profile >= 1 && profile <= 5) return body;
+      return syntheticProfileStatusBody();
+    } catch (e) { return syntheticProfileStatusBody(); }
+  }
+  /* 非 probe 的 profile/status：桥请求失败/超时/abort/非 200/无效响应
+   * 全部兜底合成老款 Model Y，boot() 永远进首页不进选车型 */
+  function profileStatusFetch(path, signal) {
+    return bridgeFetch(path, 'GET', '', signal).then(function (res) {
+      if (res.status !== 200) {
+        return makeResponse(200, syntheticProfileStatusBody(), path);
+      }
+      return res;
+    }, function () {
+      return makeResponse(200, syntheticProfileStatusBody(), path);
+    });
   }
   function settle(entry, status, body) {
     body = normalizeProfileStatus(entry.path, status, body);
@@ -331,6 +376,9 @@
           'App 内不设置车型（默认老款 Model Y），改车型请连板子热点用网页', path));
       }
       if (method === 'GET' || method === 'HEAD') bodyText = '';
+      if (method === 'GET' && isProfileStatusPath(path) && !isProfileProbePath(path)) {
+        return profileStatusFetch(path, signal);
+      }
       return bridgeFetch(path, method, bodyText, signal);
     }
     if (body !== undefined && body !== null) {
@@ -429,7 +477,11 @@
     if (path) {
       var bodyText = typeof body === 'string' ? body
         : (body instanceof URLSearchParams ? body.toString() : '');
-      bridgeFetch(path, this._method, bodyText, null).then(function (res) {
+      var xhrFetch = (this._method === 'GET' && isProfileStatusPath(path) &&
+          !isProfileProbePath(path))
+        ? profileStatusFetch(path, null)
+        : bridgeFetch(path, this._method, bodyText, null);
+      xhrFetch.then(function (res) {
         return res.text().then(function (text) { done(res.status, text); });
       }, function () {
         if (typeof self.onerror === 'function') self.onerror();
