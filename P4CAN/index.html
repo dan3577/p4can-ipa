@@ -75,7 +75,31 @@
        * setup 外壳也硬隐藏、主界面保持可见（车型只在 WiFi 网页设置） */
       '.setupShell{display:none!important}' +
       'body.setup-active>.app,body.setup-active>.panel{visibility:visible!important}' +
-      'body.setup-active{overflow:auto!important}';
+      'body.setup-active{overflow:auto!important}' +
+      /* 风格适配（自研实现，借鉴 v4.0.03 深蓝玻璃车控台风格：深海军蓝底、
+       * 天蓝渐变光晕、22px 大圆角玻璃卡片、蓝/绿强调色、毛玻璃底栏） */
+      ':root{--bg:#0d121b;--ink:#f4f7fc;--muted:#9aa9c0;--muted2:#73839e;' +
+      '--line:rgba(120,160,220,.16);--surf:#191f2b;--field:#242e3f;' +
+      '--field-ink:#dbe7f7;--accent:#5799ff;--accent-rgb:87,153,255;' +
+      '--blue:#52b7ff;--green:#38d8a3;--ok:#38d8a3;--red:#ff7578;' +
+      '--amber:#ffac57;--card:rgba(255,255,255,.045);' +
+      '--shadow:0 12px 32px rgba(2,8,20,.45);--reconnect-bg:#191f2b}' +
+      'html{background:#0d121b}' +
+      'body{background:radial-gradient(120% 60% at 50% -10%,#152b49 0%,#0d121b 55%) fixed,#0d121b!important;color:#f4f7fc}' +
+      '.card,.panelin{background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.025))!important;' +
+      'border:1px solid rgba(255,255,255,.07)!important;border-radius:22px!important;' +
+      'box-shadow:0 12px 32px rgba(2,8,20,.40)!important}' +
+      '.hero{border-radius:22px!important;overflow:hidden}' +
+      '.globaltop{background:rgba(13,18,27,.72)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}' +
+      '.bottomnav{background:rgba(21,27,38,.94)!important;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);' +
+      'border-top:1px solid rgba(255,255,255,.07)!important}' +
+      '.navbtn.active{color:#52b7ff!important}' +
+      '.listrow{border-radius:15px}' +
+      'input,select,textarea{background:#242e3f!important;color:#f4f7fc!important;border-radius:12px!important}' +
+      'button{border-radius:12px}' +
+      '.toggle .track{border-radius:999px!important}' +
+      '#p4blebar{background:rgba(21,27,38,.88)!important;color:#dbe7f7!important;' +
+      'border:1px solid rgba(82,183,255,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}';
     (document.head || document.documentElement).appendChild(style);
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', showState);

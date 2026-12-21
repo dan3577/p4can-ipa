@@ -306,4 +306,10 @@ await test('App 内改车型被拦截，不发桥请求', async () => {
   assert.equal(sent.length, 0);
 });
 
+await test('深蓝玻璃风格主题已注入（v4.0.03 风格适配）', async () => {
+  assert.ok(html.includes('--bg:#0d121b'));
+  assert.ok(html.includes('border-radius:22px!important'));
+  assert.ok(html.includes('.bottomnav{background:rgba(21,27,38,.94)!important'));
+});
+
 console.log(`\n全部 ${passed} 项通过`);
