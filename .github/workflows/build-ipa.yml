@@ -1,0 +1,60 @@
+name: Build unsigned IPA (iOS 16+)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Generate AppIcon PNGs
+        run: python3 tools/generate-icons.py
+      - name: Build unsigned (device, arm64)
+        run: |
+          xcodebuild build \
+            -project P4CAN.xcodeproj \
+            -scheme P4CAN \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=16.0
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build/DerivedData -name 'P4CAN.app' -path '*Release-iphoneos*' | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          test -f "$APP/P4CAN"
+          test -f "$APP/index.html"
+          grep -q 'P4-BRIDGE-SHIM-BEGIN' "$APP/index.html"
+          ls -lh "$APP/index.html"
+          MINOS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")
+          echo "MinimumOSVersion=$MINOS"
+          test "$MINOS" = "16.0"
+          file "$APP/P4CAN"
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build && zip -r P4CAN-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P4CAN-unsigned-ipa
+          path: build/P4CAN-unsigned.ipa
+          retention-days: 30
+      - name: Publish IPA to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" build/P4CAN-unsigned.ipa \
+            --title "P4-CAN unsigned IPA build ${{ github.run_number }}" \
+            --notes "Unsigned IPA, iOS 16+. Self-sign with AltStore/SideStore/Sideloadly."
