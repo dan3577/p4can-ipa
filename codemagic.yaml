@@ -1,0 +1,24 @@
+workflows:
+  ios-unsigned:
+    name: P4CAN unsigned IPA (iOS 16+)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build unsigned
+        script: |
+          xcodebuild build -project P4CAN.xcodeproj -scheme P4CAN \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=16.0
+      - name: Package IPA
+        script: |
+          APP=$(find build/DerivedData -name 'P4CAN.app' -path '*Release-iphoneos*' | head -1)
+          mkdir -p build/Payload && cp -R "$APP" build/Payload/
+          cd build && zip -r P4CAN-unsigned.ipa Payload
+    artifacts:
+      - build/P4CAN-unsigned.ipa
